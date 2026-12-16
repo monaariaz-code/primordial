@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Estudio de Diseño - Visualizador</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        body { margin: 0; padding: 0; background-color: #C28263; } /* Color café de fondo */
+        .draggable-item { touch-action: none; user-select: none; }
+        
+        .resize-handle { 
+            width: 24px; height: 24px; background: white; border: 3px solid #1c1917; 
+            border-radius: 50%; position: absolute; bottom: -12px; right: -12px; 
+            cursor: nwse-resize; z-index: 50; box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        
+        .delete-btn {
+            width: 24px; height: 24px; background: #ef4444; color: white; 
+            border-radius: 50%; position: absolute; top: -12px; right: -12px; 
+            display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-size: 14px; cursor: pointer; z-index: 60;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3); border: 2px solid white;
+        }
+
+        /* Patrón de fondo para áreas vacías */
+        .bg-pattern {
+            background-image: radial-gradient(#d6d3d1 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        
+        /* Sombra sutil para integración de elementos sobre la tela */
+        .efecto-estampado img {
+            filter: drop-shadow(0 2px 3px rgba(0,0,0,0.3));
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+        
+        // Catálogo 1: Cojines originales
+        const CUSHION_CATALOG = [
+            { id: 'c1', name: 'Diamante terra', src: 'https://i.postimg.cc/Cz2Nqz5R/image.png' },
+            { id: 'c2', name: 'Escala naval', src: 'https://i.postimg.cc/R3dJwDdd/image.png' },
+            { id: 'c3', name: 'Paralelo 50/50', src: 'https://i.postimg.cc/SnNhJ1nt/image.png' },
+            { id: 'c4', name: 'Dualidade lavanda', src: 'https://i.postimg.cc/878ZY7GD/image.png' }
+        ];
+
+        // Catálogo 2: Diseños/Bordados para servilletas (puedes agregar aquí tus propias imágenes PNG transparentes)
+        const EMBROIDERY_CATALOG = [
+            // Ejemplo de estructura para cuando añadas tus bordados:
+            // { id: 'b1', name: 'Diseño Floral', src: 'URL_DE_TU_BORDADO_PNG' }
+        ];
+
+        // Fondos predeterminados (Servilleta base)
+        const FONDOS_SERVILLETAS = [
+            { id: 'fs1', name: 'Servilleta Beige', src: 'https://i.postimg.cc/Pq24Hy70/Captura-de-pantalla-2026-05-07-a-la(s)-17-12-49.png' }
+        ];
+
+        function AreaDeTrabajo({ 
+            titulo, 
+            subtitulo1, 
+            subtitulo2, 
+            catalogo = [], 
+            fondosBase = [], 
+            textoVacio, 
+            initSize = 180, 
+            esEstampado = false,
+            permitirSubirElemento = false
+        }) {
+            const [bgImage, setBgImage] = useState(null);
+            const [placedItems, setPlacedItems] = useState([]);
+            const [selectedId, setSelectedId] = useState(null);
+            const [action, setAction] = useState(null);
+            const [avisoError, setAvisoError] = useState("");
+
+            // Manejo de subida de imagen de fondo (servilleta o sofá)
+            const handleImageUpload = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    setBgImage(URL.createObjectURL(file));
+                    setAvisoError("");
+                }
+            };
+
+            // Manejo de subida de un diseño propio desde el dispositivo
+            const handleCustomItemUpload = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const url = URL.createObjectURL(file);
+                    addItem(url);
+                    e.target.value = null; // Reset input
+                }
+            };
+
+            // Añadir un nuevo elemento al lienzo
+            const addItem = (src) => {
+                if (!bgImage) {
+                    setAvisoError(`Primero sube o selecciona una foto en: ${titulo}`);
+                    setTimeout(() => setAvisoError(""), 4000);
+                    return;
+                }
+                setAvisoError("");
+                const newItem = { 
+                    id: Date.now() + Math.random(), 
+                    src: src, 
+                    x: 150, 
+                    y: 150, 
+                    w: initSize 
+                };
+                setPlacedItems([...placedItems, newItem]);
+                setSelectedId(newItem.id);
+            };
+
+            // Eliminar elemento
+            const deleteItem = (id, e) => {
+                e.stopPropagation();
+                setPlacedItems(prev => prev.filter(item => item.id !== id));
+                setSelectedId(null);
+            };
+
+            // Iniciar arrastre o redimensión
+            const onStart = (e, id, type) => {
+                e.stopPropagation();
+                setSelectedId(id);
+                const item = placedItems.find(i => i.id === id);
+                const clientX = e.clientX || e.touches?.[0].clientX;
+                const clientY = e.clientY || e.touches?.[0].clientY;
+                
+                setAction({ 
+                    id, type, startX: clientX, startY: clientY, 
+                    initX: item.x, initY: item.y, initW: item.w 
+                });
+            };
+
+            useEffect(() => {
+                const onMove = (e) => {
+                    if (!action) return;
+                    if (e.cancelable && e.type === 'touchmove') e.preventDefault(); 
+                    
+                    const clientX = e.clientX || e.touches?.[0].clientX;
+                    const clientY = e.clientY || e.touches?.[0].clientY;
+                    const deltaX = clientX - action.startX;
+
+                    setPlacedItems(prev => prev.map(item => {
+                        if (item.id !== action.id) return item;
+                        if (action.type === 'move') {
+                            const deltaY = clientY - action.startY;
+                            return { ...item, x: action.initX + deltaX, y: action.initY + deltaY };
+                        } else {
+                            return { ...item, w: Math.max(30, action.initW + deltaX) };
+                        }
+                    }));
+                };
+                
+                const onEnd = () => setAction(null);
+                
+                if (action) {
+                    window.addEventListener('pointermove', onMove, { passive: false });
+                    window.addEventListener('pointerup', onEnd);
+                    return () => {
+                        window.removeEventListener('pointermove', onMove);
+                        window.removeEventListener('pointerup', onEnd);
+                    };
+                }
+            }, [action]);
+
+            return (
+                <div className="flex flex-col lg:flex-row bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden mb-12">
+                    {/* Panel lateral de controles */}
+                    <aside className="w-full lg:w-80 bg-white p-6 border-b lg:border-b-0 lg:border-r border-stone-200 space-y-6 z-10 flex-shrink-0">
+                        <div>
+                            <h2 className="text-xl font-bold text-stone-800 mb-1">{titulo}</h2>
+                            <p className="text-sm text-stone-500 mb-4">{textoVacio}</p>
+                        </div>
+
+                        {avisoError && (
+                            <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium rounded-lg">
+                                {avisoError}
+                            </div>
+                        )}
+                        
+                        {/* Paso 1: Selección o subida de fondo */}
+                        <div className="p-4 bg-stone-50 rounded-xl border border-stone-100">
+                            <h3 className="text-[11px] font-black uppercase tracking-wider text-stone-500 mb-3">{subtitulo1}</h3>
+                            
+                            {fondosBase && fondosBase.length > 0 && (
+                                <div className="flex gap-2 mb-4">
+                                    {fondosBase.map(fondo => (
+                                        <div 
+                                            key={fondo.id}
+                                            onClick={() => {
+                                                setBgImage(fondo.src);
+                                                setAvisoError("");
+                                            }}
+                                            className={`w-16 h-16 rounded-lg cursor-pointer overflow-hidden border-2 transition-all ${bgImage === fondo.src ? 'border-stone-800 scale-105 shadow-md' : 'border-stone-200 hover:border-stone-400'}`}
+                                            title={fondo.name}
+                                        >
+                                            <img src={fondo.src} className="w-full h-full object-cover" alt={fondo.name} />
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            <label className="block w-full cursor-pointer bg-white border-2 border-dashed border-stone-300 hover:border-stone-500 rounded-lg p-3 text-center transition-colors">
+                                <span className="text-xs font-semibold text-stone-600">
+                                    {fondosBase && fondosBase.length > 0 ? 'O haz clic para subir otra foto' : 'Haz clic para subir foto'}
+                                </span>
+                                <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                            </label>
+                        </div>
+
+                        <hr className="border-stone-100" />
+                        
+                        {/* Paso 2: Selección o subida de elementos */}
+                        <div>
+                            <h3 className="text-[11px] font-black uppercase tracking-wider text-stone-500 mb-4">{subtitulo2}</h3>
+                            
+                            {permitirSubirElemento && (
+                                <label className="block w-full cursor-pointer bg-stone-900 hover:bg-stone-800 text-white rounded-lg p-3 text-center transition-colors mb-4 shadow-sm">
+                                    <span className="text-xs font-bold">+ Subir imagen de bordado (PNG)</span>
+                                    <input type="file" accept="image/*" onChange={handleCustomItemUpload} className="hidden" />
+                                </label>
+                            )}
+
+                            {catalogo && catalogo.length > 0 ? (
+                                <div className="grid grid-cols-2 gap-3 max-h-[300px] overflow-y-auto pr-1">
+                                    {catalogo.map(c => (
+                                        <div 
+                                            key={c.id} 
+                                            onClick={() => addItem(c.src)} 
+                                            className="group border border-stone-200 rounded-xl p-3 hover:border-stone-800 hover:shadow-md cursor-pointer bg-white transition-all"
+                                        >
+                                            <div className="h-16 flex items-center justify-center mb-2">
+                                                <img src={c.src} className="max-w-full max-h-full object-contain" alt={c.name} />
+                                            </div>
+                                            <p className="text-[10px] text-center uppercase font-bold text-stone-700">{c.name}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="p-4 bg-stone-50 rounded-xl border border-stone-100 text-center">
+                                    <p className="text-xs text-stone-400">
+                                        {permitirSubirElemento 
+                                            ? "Sube un archivo PNG transparente arriba para probar cómo luce sobre la servilleta." 
+                                            : "No hay elementos disponibles en este catálogo."}
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    </aside>
+
+                    {/* Área principal del lienzo */}
+                    <section 
+                        className="flex-1 p-4 lg:p-8 flex items-center justify-center bg-pattern relative min-h-[400px] lg:min-h-[600px]" 
+                        onPointerDown={() => setSelectedId(null)}
+                    >
+                        {!bgImage ? (
+                            <div className="text-center p-8 bg-white/80 backdrop-blur-sm rounded-2xl border border-stone-200 shadow-sm">
+                                <div className="text-4xl mb-3">🖼️</div>
+                                <p className="text-stone-500 font-medium">{textoVacio}</p>
+                            </div>
+                        ) : (
+                            <div className="relative shadow-2xl bg-white border-8 border-white inline-block max-w-full">
+                                <img src={bgImage} className="max-h-[70vh] w-auto object-contain block pointer-events-none" alt="Fondo" />
+                                
+                                {placedItems.map(item => (
+                                    <div 
+                                        key={item.id} 
+                                        onPointerDown={(e) => onStart(e, item.id, 'move')}
+                                        style={{ left: item.x, top: item.y, width: item.w, transform: 'translate(-50%, -50%)' }} 
+                                        className={`absolute draggable-item ${esEstampado ? 'efecto-estampado' : ''} ${selectedId === item.id ? 'ring-2 ring-blue-500 ring-offset-2' : ''}`}
+                                    >
+                                        <img src={item.src} className="w-full h-full object-contain drop-shadow-lg pointer-events-none" alt="Elemento decorativo" />
+                                        
+                                        {selectedId === item.id && (
+                                            <>
+                                                <div className="delete-btn" onPointerDown={(e) => deleteItem(item.id, e)}>✕</div>
+                                                <div className="resize-handle" onPointerDown={(e) => onStart(e, item.id, 'resize')} />
+                                            </>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+                </div>
+            );
+        }
+
+        function App() {
+            return (
+                <div className="min-h-screen font-sans select-none text-stone-900 pb-20">
+                    
+                    <main className="max-w-[1400px] mx-auto px-4 lg:px-8 pt-8 lg:pt-12">
+                        {/* SECCIÓN 1: COJINES */}
+                        <AreaDeTrabajo 
+                            titulo="Simulador de Salas"
+                            subtitulo1="1. Sube foto de tu sofá"
+                            subtitulo2="2. Elige los cojines"
+                            textoVacio="Sube una foto de tu sala para empezar a probar cojines."
+                            catalogo={CUSHION_CATALOG}
+                            initSize={180}
+                        />
+
+                        <div className="flex items-center gap-4 my-12 opacity-80">
+                            <div className="h-px bg-white/40 flex-1"></div>
+                            <span className="text-white text-sm font-bold uppercase tracking-widest drop-shadow-sm">Simulador de Servilletas</span>
+                            <div className="h-px bg-white/40 flex-1"></div>
+                        </div>
+
+                        {/* SECCIÓN 2: SERVILLETAS SIN IA */}
+                        <AreaDeTrabajo 
+                            titulo="Simulador de Servilletas"
+                            subtitulo1="1. Escoge tu servilleta"
+                            subtitulo2="2. Elige o sube un diseño"
+                            textoVacio="Escoge o sube una foto de tu servilleta vacía para empezar."
+                            fondosBase={FONDOS_SERVILLETAS}
+                            catalogo={EMBROIDERY_CATALOG}
+                            initSize={120} 
+                            esEstampado={true}
+                            permitirSubirElemento={true}
+                        />
+                    </main>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
